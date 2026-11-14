@@ -12,7 +12,7 @@ def _check_exists(path: str) -> None:
 
 
 def _round_to_even(value: float) -> int:
-    """Round to nearest even integer (mp4 encoders want even sizes)."""
+    """Nearest even integer (mp4 needs even sizes)."""
     return max(2, int(round(value / 2)) * 2)
 
 
@@ -32,7 +32,7 @@ def video_info(path: str) -> dict:
 
 
 def read_frames(path: str, max_width: int = 720) -> Iterator[np.ndarray]:
-    """Yield frames one by one, downscaled so width <= max_width (aspect kept)."""
+    """Yield frames, downscaled to width <= max_width."""
     _check_exists(path)
     capture = cv2.VideoCapture(path)
     try:
@@ -59,7 +59,7 @@ def read_frames(path: str, max_width: int = 720) -> Iterator[np.ndarray]:
 
 
 def write_video(path: str, frames: Iterable[np.ndarray], fps: float) -> None:
-    """Write frames to an mp4 file. Size is taken from the first frame."""
+    """Write frames to mp4. Size from first frame."""
     writer = None
     try:
         for frame in frames:
