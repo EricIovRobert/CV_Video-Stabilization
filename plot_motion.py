@@ -25,8 +25,9 @@ axes[0].set_title(f"{clip_name}: camera trajectory")
 axes[2].set_xlabel("frame")
 figure.tight_layout()
 
-os.makedirs("output", exist_ok=True)
-output_path = f"output/{clip_name}_trajectory.png"
+output_folder = "output/2_camera_motion_tracking"
+os.makedirs(output_folder, exist_ok=True)
+output_path = f"{output_folder}/{clip_name}_trajectory.png"
 figure.savefig(output_path, dpi=80)
 print("saved", output_path)
 plt.show()
