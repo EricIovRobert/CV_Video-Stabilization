@@ -2,6 +2,8 @@
 import numpy as np
 from scipy.signal import welch
 
+from stab.trajectory import to_trajectory
+
 
 def _path_columns(path: np.ndarray, angle_to_px: float) -> np.ndarray:
     """x, y in pixels, plus angle converted to pixels if angle_to_px > 0."""
@@ -57,3 +59,14 @@ def distortion(motion: np.ndarray) -> float:
 def psd(path_column: np.ndarray, fps: float):
     """Power spectrum of one path column: (frequencies in Hz, power)."""
     return welch(path_column, fs=fps, nperseg=min(256, len(path_column)))
+
+
+def score_motion(motion: np.ndarray, fps: float, width: int, cutoff_hz: float = 2.0) -> dict:
+    """Stability, shake (px) and distortion of one video, from its tracked motion."""
+    camera_path = to_trajectory(motion)
+    angle_to_px = width / 2  # count rotation as pixels at the image edge
+    return {
+        "stability_score": stability_score(camera_path, fps, cutoff_hz, angle_to_px),
+        "shake_rms_px": hf_rms(camera_path, fps, cutoff_hz, angle_to_px),
+        "distortion": distortion(motion),
+    }

@@ -14,7 +14,7 @@ matplotlib.use("Agg")  # only save plots, no windows
 import matplotlib.pyplot as plt
 import numpy as np
 
-from stab.metrics import cropping_ratio, distortion, hf_rms, psd, stability_score
+from stab.metrics import cropping_ratio, psd, score_motion
 from stab.pipeline import stabilize
 from stab.tracking import track_video
 from stab.trajectory import to_trajectory
@@ -35,17 +35,6 @@ GRID = {
 METRIC_CUTOFF_HZ = 2.0  # motion above this counts as shake, same for every filter
 
 
-def _score(motion: np.ndarray, fps: float, width: int) -> dict:
-    """Metrics of one video, from its tracked motion."""
-    camera_path = to_trajectory(motion)
-    angle_to_px = width / 2  # count rotation as pixels at the image edge
-    return {
-        "stability_score": stability_score(camera_path, fps, METRIC_CUTOFF_HZ, angle_to_px),
-        "shake_rms_px": hf_rms(camera_path, fps, METRIC_CUTOFF_HZ, angle_to_px),
-        "distortion": distortion(motion),
-    }
-
-
 def evaluate_clip(path: str, grid: dict, cache_dir: str = "cache", camera_paths: dict = None) -> list:
     """One row for the raw clip and one per filter setting.
 
@@ -57,7 +46,7 @@ def evaluate_clip(path: str, grid: dict, cache_dir: str = "cache", camera_paths:
     raw_motion = track_video(path, cache_dir=cache_dir)
 
     raw_row = {"clip": clip_name, "filter": "raw", "setting": "", "zoom_needed": 1.0,
-               "borders_show": False, "crop_kept": 1.0, **_score(raw_motion, fps, width)}
+               "borders_show": False, "crop_kept": 1.0, **score_motion(raw_motion, fps, width, METRIC_CUTOFF_HZ)}
     rows = [raw_row]
     if camera_paths is not None:
         camera_paths[("raw", "")] = to_trajectory(raw_motion)
@@ -81,7 +70,7 @@ def evaluate_clip(path: str, grid: dict, cache_dir: str = "cache", camera_paths:
                          "zoom_needed": zoom_needed,
                          "borders_show": bool(zoom_needed > result["zoom"] + 1e-9),
                          "crop_kept": cropping_ratio(zoom_needed),
-                         **_score(output_motion, fps, width)})
+                         **score_motion(output_motion, fps, width, METRIC_CUTOFF_HZ)})
             if camera_paths is not None:
                 camera_paths[(filter_name, setting_text)] = to_trajectory(output_motion)
     return rows
