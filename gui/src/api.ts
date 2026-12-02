@@ -31,11 +31,14 @@ export interface VideoScore {
   distortion: number;
 }
 
-export interface StabilizeResult {
+// One stabilize run, as saved by the backend
+export interface RunSummary {
+  clip: string;
+  filter: string;
+  parameters: Record<string, number>;
+  created: string;
+  stabilized_url: string;
   comparison_url: string;
-  fps: number;
-  path: { raw: PathColumns; smooth: PathColumns };
-  spectrum: { frequency: number[]; raw: number[]; stabilized: number[] };
   metrics: {
     raw: VideoScore;
     stabilized: VideoScore;
@@ -46,12 +49,37 @@ export interface StabilizeResult {
   };
 }
 
+export interface StabilizeResult extends RunSummary {
+  fps: number;
+  path: { raw: PathColumns; smooth: PathColumns };
+  spectrum: { frequency: number[]; raw: number[]; stabilized: number[] };
+}
+
+export interface ShakeResult {
+  clip: string;
+  comparison_url: string;
+  shaken_url: string;
+  error_xy_px: number;
+  frame_error_xy_px: number;
+  error_angle_deg: number;
+  shake: PathColumns;
+  recovered: PathColumns;
+}
+
 async function readJson<T>(response: Response): Promise<T> {
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
     throw new Error(body.detail ?? `request failed (${response.status})`);
   }
   return response.json();
+}
+
+function postJson(url: string, body: object): Promise<Response> {
+  return fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
 }
 
 export async function fetchClips(): Promise<Clip[]> {
@@ -62,15 +90,33 @@ export async function fetchFilters(): Promise<FilterSpecs> {
   return readJson(await fetch('/api/filters'));
 }
 
+export async function fetchResults(clip: string): Promise<RunSummary[]> {
+  return readJson(await fetch(`/api/results?clip=${encodeURIComponent(clip)}`));
+}
+
+export async function uploadClip(file: File): Promise<{ name: string }> {
+  const response = await fetch(`/api/upload?name=${encodeURIComponent(file.name)}`, {
+    method: 'POST',
+    body: file,
+  });
+  return readJson(response);
+}
+
 export async function runStabilize(
   clip: string,
   filter: string,
   parameters: Record<string, number>,
 ): Promise<StabilizeResult> {
-  const response = await fetch('/api/stabilize', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ clip, filter, parameters }),
-  });
-  return readJson(response);
+  return readJson(await postJson('/api/stabilize', { clip, filter, parameters }));
+}
+
+export async function addShake(
+  clip: string,
+  ampPx: number,
+  maxRotDeg: number,
+  seed: number,
+): Promise<ShakeResult> {
+  return readJson(
+    await postJson('/api/shake', { clip, amp_px: ampPx, max_rot_deg: maxRotDeg, seed }),
+  );
 }

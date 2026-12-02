@@ -80,3 +80,10 @@ def test_side_by_side_doubles_the_width(tmp_video, tmp_path):
     assert info["width"] == 2 * 640
     assert info["height"] == 480
     assert info["n_frames"] == 5
+
+
+def test_side_by_side_right_label_is_configurable(tmp_video, tmp_path):
+    original_path = tmp_video(3)
+    output_path = str(tmp_path / "both.mp4")
+    side_by_side(original_path, original_path, output_path, right_label="shaken")
+    assert video_info(output_path)["n_frames"] == 3

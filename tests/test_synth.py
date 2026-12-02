@@ -65,3 +65,19 @@ def test_apply_shake_with_wrong_length_raises(tmp_video, tmp_path):
     shake = generate_shake(10, 25.0, seed=0)
     with pytest.raises(ValueError):
         apply_shake(tmp_video(20), str(tmp_path / "out.mp4"), shake)
+
+
+def test_shake_and_recover_on_static_clip(tmp_video, tmp_path):
+    from stab.synth import shake_and_recover
+
+    result = shake_and_recover(
+        tmp_video(60), str(tmp_path / "shaken.mp4"), amp_px=4.0, max_rot_deg=1.5, seed=0,
+        cache_dir=str(tmp_path / "cache"),
+    )
+
+    assert result["shake"].shape == result["recovered"].shape == (60, 3)
+    assert np.abs(result["shake"][:, :2]).max() == pytest.approx(4.0)
+    assert result["error_xy_px"] < 0.5
+    assert result["frame_error_xy_px"] < 0.3
+    assert result["error_angle_rad"] < 0.003
+    assert (tmp_path / "shaken.mp4").exists()

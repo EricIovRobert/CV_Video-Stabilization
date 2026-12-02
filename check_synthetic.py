@@ -6,10 +6,7 @@ import os
 import matplotlib.pyplot as plt
 import numpy as np
 
-from stab.synth import apply_shake, generate_shake, trajectory_rmse
-from stab.tracking import track_video
-from stab.trajectory import to_trajectory
-from stab.video import video_info
+from stab.synth import shake_and_recover
 
 parser = argparse.ArgumentParser()
 parser.add_argument("video_path")
@@ -18,24 +15,15 @@ parser.add_argument("--seed", type=int, default=0)
 arguments = parser.parse_args()
 
 clip_name = os.path.splitext(os.path.basename(arguments.video_path))[0]
-fps = video_info(arguments.video_path)["fps"]
-original_path = to_trajectory(track_video(arguments.video_path))
-frame_count = len(original_path)
-
-shake = generate_shake(frame_count, fps, seed=arguments.seed, amp_px=arguments.amp_px)
-
 output_folder = "output/5_synthetic_shake"
 os.makedirs(output_folder, exist_ok=True)
 shaken_path = f"{output_folder}/{clip_name}_shaken_amp{arguments.amp_px}_seed{arguments.seed}.mp4"
-apply_shake(arguments.video_path, shaken_path, shake)
 
-# The shaken video moves like (original + shake). Subtract the original to get the shake back.
-recovered_shake = to_trajectory(track_video(shaken_path)) - original_path
+result = shake_and_recover(arguments.video_path, shaken_path, arguments.amp_px, max_rot_deg=1.5, seed=arguments.seed)
+shake, recovered_shake = result["shake"], result["recovered"]
 
-error_xy = trajectory_rmse(recovered_shake[:, :2], shake[:, :2])
-error_angle = trajectory_rmse(recovered_shake[:, 2:], shake[:, 2:])
-print(f"{clip_name}: {frame_count} frames, {fps:.1f} fps, true shake up to {arguments.amp_px} px")
-print(f"recovery error x,y: {error_xy:.2f} px   angle: {np.degrees(error_angle):.3f} deg")
+print(f"{clip_name}: {len(shake)} frames, true shake up to {arguments.amp_px} px")
+print(f"recovery error x,y: {result['error_xy_px']:.2f} px   angle: {np.degrees(result['error_angle_rad']):.3f} deg")
 print("saved", shaken_path)
 
 figure, axes = plt.subplots(3, 1, figsize=(10, 7), sharex=True)

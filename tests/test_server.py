@@ -98,3 +98,89 @@ def test_stabilize_parameter_out_of_range_is_400(client):
         "/api/stabilize", json={"clip": "shaky.mp4", "filter": "gaussian", "parameters": {"sigma": -1}}
     )
     assert response.status_code == 400
+
+
+def test_upload_adds_clip(client, tmp_video):
+    with open(tmp_video(10), "rb") as video_file:
+        response = client.post("/api/upload", params={"name": "my clip.mp4"}, content=video_file.read())
+    assert response.status_code == 200, response.text
+    name = response.json()["name"]
+    assert name in [clip["name"] for clip in client.get("/api/clips").json()]
+
+
+def test_upload_keeps_files_inside_data_folder(client, tmp_video):
+    with open(tmp_video(10), "rb") as video_file:
+        content = video_file.read()
+    name = client.post("/api/upload", params={"name": "../../evil.mp4"}, content=content).json()["name"]
+    assert "/" not in name and ".." not in name
+
+
+def test_upload_does_not_overwrite(client, tmp_video):
+    with open(tmp_video(10), "rb") as video_file:
+        content = video_file.read()
+    first = client.post("/api/upload", params={"name": "same.mp4"}, content=content).json()["name"]
+    second = client.post("/api/upload", params={"name": "same.mp4"}, content=content).json()["name"]
+    assert first != second
+
+
+@pytest.mark.parametrize("name", ["notes.txt", "noextension"])
+def test_upload_rejects_non_video_names(client, name):
+    assert client.post("/api/upload", params={"name": name}, content=b"data").status_code == 400
+
+
+def test_upload_rejects_broken_video(client):
+    response = client.post("/api/upload", params={"name": "broken.mp4"}, content=b"not a video")
+    assert response.status_code == 400
+    assert "broken.mp4" not in [clip["name"] for clip in client.get("/api/clips").json()]
+
+
+def test_shake_creates_clip_and_recovers_shake(client):
+    response = client.post(
+        "/api/shake", json={"clip": "shaky.mp4", "amp_px": 4.0, "max_rot_deg": 1.0, "seed": 3}
+    )
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert result["clip"] in [clip["name"] for clip in client.get("/api/clips").json()]
+    for series in ("shake", "recovered"):
+        for column in ("x", "y", "angle"):
+            assert len(result[series][column]) == FRAME_COUNT
+    assert result["error_xy_px"] >= 0
+    assert result["frame_error_xy_px"] >= 0
+    assert result["error_angle_deg"] >= 0
+    for key in ("comparison_url", "shaken_url"):
+        video = client.get(result[key])
+        assert video.status_code == 200
+        assert video.headers["content-type"] == "video/mp4"
+
+
+def test_shake_unknown_clip_is_404(client):
+    response = client.post("/api/shake", json={"clip": "missing.mp4", "amp_px": 4, "max_rot_deg": 1, "seed": 0})
+    assert response.status_code == 404
+
+
+def test_shake_amplitude_out_of_range_is_400(client):
+    response = client.post("/api/shake", json={"clip": "shaky.mp4", "amp_px": 0, "max_rot_deg": 1, "seed": 0})
+    assert response.status_code == 400
+
+
+def test_results_list_runs_for_a_clip(client):
+    assert client.get("/api/results", params={"clip": "shaky.mp4"}).json() == []
+    for sigma in (2.0, 3.0):
+        client.post("/api/stabilize", json={"clip": "shaky.mp4", "filter": "gaussian", "parameters": {"sigma": sigma}})
+
+    results = client.get("/api/results", params={"clip": "shaky.mp4"}).json()
+
+    assert len(results) == 2
+    assert {result["parameters"]["sigma"] for result in results} == {2.0, 3.0}
+    for result in results:
+        assert result["filter"] == "gaussian"
+        assert "shake_rms_px" in result["metrics"]["stabilized"]
+        for key in ("stabilized_url", "comparison_url"):
+            assert client.get(result[key]).status_code == 200
+
+
+def test_same_run_twice_is_one_result(client):
+    request = {"clip": "shaky.mp4", "filter": "gaussian", "parameters": {"sigma": 2.0}}
+    client.post("/api/stabilize", json=request)
+    client.post("/api/stabilize", json=request)
+    assert len(client.get("/api/results", params={"clip": "shaky.mp4"}).json()) == 1

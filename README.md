@@ -42,6 +42,8 @@ cd gui && npm run dev
 
 Open the address Vite prints (usually http://localhost:5173). Pick a clip and a filter, press Run. It shows the before/after video, the camera path, the spectrum and the metrics. Videos are saved in `output/9_gui/`.
 
+You can also upload a video from the page, or add a known synthetic shake to the selected clip (it becomes a new clip and the page shows how well the tracker measured that shake). Uploaded and shaken clips are saved in `data/`.
+
 ## Code
 
 | File                 | Job                                                              |

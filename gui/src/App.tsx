@@ -1,117 +1,72 @@
 import { useEffect, useState } from 'react';
-import {
-  Clip,
-  FilterSpecs,
-  StabilizeResult,
-  fetchClips,
-  fetchFilters,
-  runStabilize,
-} from './api';
-import Controls from './Controls';
-import { PathChart, SpectrumChart } from './Charts';
-import MetricsTable from './MetricsTable';
+import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
+import { Clip, FilterSpecs, fetchClips, fetchFilters } from './api';
+import ShakeTab from './ShakeTab';
+import StabilizeTab from './StabilizeTab';
+
+type Tab = 'stabilize' | 'shake';
 
 export default function App() {
   const [clips, setClips] = useState<Clip[]>([]);
   const [filters, setFilters] = useState<FilterSpecs>({});
-  const [selectedClip, setSelectedClip] = useState('');
-  const [selectedFilter, setSelectedFilter] = useState('');
-  const [parameterValues, setParameterValues] = useState<
-    Record<string, number>
-  >({});
-  const [isRunning, setIsRunning] = useState(false);
-  const [errorMessage, setErrorMessage] = useState('');
-  const [result, setResult] = useState<StabilizeResult | null>(null);
-  const [videoVersion, setVideoVersion] = useState(0); // forces the browser to reload a re-rendered video
+  const [activeTab, setActiveTab] = useState<Tab>('stabilize');
+  const [loadError, setLoadError] = useState('');
 
   useEffect(() => {
     Promise.all([fetchClips(), fetchFilters()])
       .then(([clipList, filterSpecs]) => {
         setClips(clipList);
         setFilters(filterSpecs);
-        if (clipList.length > 0) setSelectedClip(clipList[0].name);
-        const firstFilter = Object.keys(filterSpecs)[0];
-        if (firstFilter) chooseFilter(firstFilter, filterSpecs);
       })
       .catch((error: Error) =>
-        setErrorMessage(`Backend not reachable: ${error.message}`),
+        setLoadError(
+          `Cannot reach the backend (${error.message}). Start it with: .venv/bin/uvicorn server:app --port 8000`,
+        ),
       );
   }, []);
 
-  function chooseFilter(
-    filterName: string,
-    filterSpecs: FilterSpecs = filters,
-  ) {
-    setSelectedFilter(filterName);
-    const defaults: Record<string, number> = {};
-    for (const parameter of filterSpecs[filterName])
-      defaults[parameter.name] = parameter.default;
-    setParameterValues(defaults);
-  }
-
-  async function run() {
-    setIsRunning(true);
-    setErrorMessage('');
-    try {
-      setResult(
-        await runStabilize(selectedClip, selectedFilter, parameterValues),
-      );
-      setVideoVersion((version) => version + 1);
-    } catch (error) {
-      setErrorMessage((error as Error).message);
-    } finally {
-      setIsRunning(false);
-    }
+  // A new clip (upload or shaken) shows up in both tabs
+  async function reloadClips() {
+    setClips(await fetchClips());
   }
 
   return (
-    <div className="layout">
-      <aside className="sidebar">
-        <h1>Video Stabilizer</h1>
-        <Controls
-          clips={clips}
-          filters={filters}
-          selectedClip={selectedClip}
-          selectedFilter={selectedFilter}
-          parameterValues={parameterValues}
-          isRunning={isRunning}
-          onClipChange={setSelectedClip}
-          onFilterChange={(filterName) => chooseFilter(filterName)}
-          onParameterChange={(name, value) =>
-            setParameterValues({ ...parameterValues, [name]: value })
-          }
-          onRun={run}
-        />
-        {errorMessage && <p className="error">{errorMessage}</p>}
-      </aside>
-
-      <main className="content">
-        {!result && !isRunning && (
-          <p className="hint">Pick a clip and a filter, then press Run.</p>
-        )}
-        {isRunning && (
-          <p className="hint">
-            Running: tracking, smoothing, rendering, then measuring the result.
-            This can take a minute.
+    <div className="bg-muted/40 min-h-screen">
+      <header className="bg-background border-b">
+        <div className="mx-auto flex max-w-7xl items-center gap-6 px-6 py-3">
+          <h1 className="text-lg font-semibold">Video stabilizer</h1>
+          <nav className="flex gap-1">
+            {(['stabilize', 'shake'] as Tab[]).map((tab) => (
+              <Button
+                key={tab}
+                variant={activeTab === tab ? 'secondary' : 'ghost'}
+                aria-pressed={activeTab === tab}
+                onClick={() => setActiveTab(tab)}
+              >
+                {tab === 'stabilize' ? 'Stabilize' : 'Shake'}
+              </Button>
+            ))}
+          </nav>
+        </div>
+      </header>
+      <main className="mx-auto max-w-7xl px-6 py-6">
+        {loadError && (
+          <p className="text-destructive mb-6 text-sm" role="alert">
+            {loadError}
           </p>
         )}
-        {result && (
-          <>
-            <video
-              key={videoVersion}
-              src={`${result.comparison_url}?v=${videoVersion}`}
-              controls
-              autoPlay
-              loop
-              muted
-            />
-            <MetricsTable metrics={result.metrics} />
-            <div className="charts">
-              <PathChart path={result.path} />
-              <SpectrumChart spectrum={result.spectrum} />
-            </div>
-          </>
-        )}
+        {/* Both tabs stay mounted, so switching keeps their results */}
+        <div className={cn(activeTab !== 'stabilize' && 'hidden')}>
+          <StabilizeTab
+            clips={clips}
+            filters={filters}
+            onUploaded={reloadClips}
+          />
+        </div>
+        <div className={cn(activeTab !== 'shake' && 'hidden')}>
+          <ShakeTab clips={clips} onClipAdded={reloadClips} />
+        </div>
       </main>
     </div>
   );

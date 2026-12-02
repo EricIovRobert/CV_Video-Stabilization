@@ -1,16 +1,22 @@
 """Web API for the GUI. Run: .venv/bin/uvicorn server:app --port 8000
 Only wraps the functions in stab/; no stabilization logic here."""
+import json
+import math
 import os
+import re
 import tempfile
 import warnings
 
 import numpy as np
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.staticfiles import StaticFiles
+from datetime import datetime
+
 from pydantic import BaseModel
 
 from stab.metrics import cropping_ratio, psd, score_motion
 from stab.pipeline import side_by_side, stabilize
+from stab.synth import shake_and_recover
 from stab.tracking import track_video
 from stab.trajectory import to_trajectory
 from stab.video import read_frames, video_info
@@ -37,6 +43,17 @@ FILTER_PARAMETERS = {
     ],
 }
 INTEGER_PARAMETERS = {"window"}
+
+
+# Allowed range for the synthetic shake settings
+SHAKE_LIMITS = {"amp_px": (0.5, 50.0), "max_rot_deg": (0.0, 10.0), "seed": (0, 9999)}
+
+
+class ShakeRequest(BaseModel):
+    clip: str
+    amp_px: float
+    max_rot_deg: float
+    seed: int
 
 
 class StabilizeRequest(BaseModel):
@@ -70,6 +87,18 @@ def _check_parameters(filter_name: str, parameters: dict) -> dict:
     return cleaned
 
 
+def _safe_upload_name(name: str, existing: list) -> str:
+    """Plain file name in the data folder: no folders, only safe characters, never overwrites."""
+    stem, extension = os.path.splitext(os.path.basename(name.replace("\\", "/")))
+    if extension.lower() not in VIDEO_EXTENSIONS:
+        raise HTTPException(400, f"only video files can be uploaded ({', '.join(VIDEO_EXTENSIONS)})")
+    stem = re.sub(r"[^A-Za-z0-9_-]+", "_", stem).strip("_") or "upload"
+    candidate, number = f"{stem}{extension.lower()}", 2
+    while candidate in existing:
+        candidate, number = f"{stem}_{number}{extension.lower()}", number + 1
+    return candidate
+
+
 def create_app(data_folder: str = "data", output_folder: str = "output/9_gui", cache_folder: str = "cache") -> FastAPI:
     app = FastAPI(title="Video stabilizer")
     os.makedirs(output_folder, exist_ok=True)
@@ -85,6 +114,46 @@ def create_app(data_folder: str = "data", output_folder: str = "output/9_gui", c
             clips.append({"name": name, "width": info["width"], "height": info["height"],
                           "fps": round(info["fps"], 2), "frames": info["n_frames"]})
         return clips
+
+    @app.post("/api/upload")
+    async def upload_clip(request: Request, name: str):
+        file_name = _safe_upload_name(name, os.listdir(data_folder))
+        target_path = os.path.join(data_folder, file_name)
+        with open(target_path, "wb") as target_file:
+            async for chunk in request.stream():
+                target_file.write(chunk)
+        if video_info(target_path)["n_frames"] < 2:
+            os.remove(target_path)
+            raise HTTPException(400, f"{name} is not a readable video")
+        return {"name": file_name}
+
+    @app.post("/api/shake")
+    def add_shake(request: ShakeRequest):
+        if request.clip not in clip_names():
+            raise HTTPException(404, f"no clip {request.clip}")
+        for field, (lowest, highest) in SHAKE_LIMITS.items():
+            if not lowest <= getattr(request, field) <= highest:
+                raise HTTPException(400, f"{field} must be between {lowest} and {highest}")
+
+        clip_name = os.path.splitext(request.clip)[0]
+        shaken_name = f"{clip_name}_shaken_amp{request.amp_px}_rot{request.max_rot_deg}_seed{request.seed}.mp4"
+        result = shake_and_recover(
+            os.path.join(data_folder, request.clip), os.path.join(data_folder, shaken_name),
+            request.amp_px, request.max_rot_deg, request.seed, cache_dir=cache_folder, codec=BROWSER_CODEC,
+        )
+        comparison_name = os.path.splitext(shaken_name)[0] + "_comparison.mp4"
+        side_by_side(os.path.join(data_folder, request.clip), os.path.join(data_folder, shaken_name),
+                     os.path.join(output_folder, comparison_name), codec=BROWSER_CODEC, right_label="shaken")
+        return {
+            "clip": shaken_name,
+            "comparison_url": f"/media/{comparison_name}",
+            "shaken_url": f"/clips/{shaken_name}",
+            "error_xy_px": result["error_xy_px"],
+            "frame_error_xy_px": result["frame_error_xy_px"],
+            "error_angle_deg": math.degrees(result["error_angle_rad"]),
+            "shake": _path_json(result["shake"]),
+            "recovered": _path_json(result["recovered"]),
+        }
 
     @app.get("/api/filters")
     def list_filters():
@@ -120,12 +189,13 @@ def create_app(data_folder: str = "data", output_folder: str = "output/9_gui", c
         frequencies, raw_power = psd(np.diff(to_trajectory(raw_motion)[:, 0]), fps)
         _, stabilized_power = psd(np.diff(to_trajectory(stabilized_motion)[:, 0]), fps)
 
-        return {
+        summary = {
+            "clip": request.clip,
+            "filter": request.filter,
+            "parameters": parameters,
+            "created": datetime.now().isoformat(timespec="seconds"),
+            "stabilized_url": f"/media/{file_name}.mp4",
             "comparison_url": f"/media/{file_name}_comparison.mp4",
-            "fps": fps,
-            "path": {"raw": _path_json(result["trajectory"]), "smooth": _path_json(result["smooth"])},
-            "spectrum": {"frequency": _rounded(frequencies, 3), "raw": _rounded(raw_power, 6),
-                         "stabilized": _rounded(stabilized_power, 6)},
             "metrics": {
                 "raw": score_motion(raw_motion, fps, width, METRIC_CUTOFF_HZ),
                 "stabilized": score_motion(stabilized_motion, fps, width, METRIC_CUTOFF_HZ),
@@ -135,8 +205,30 @@ def create_app(data_folder: str = "data", output_folder: str = "output/9_gui", c
                 "borders_show": bool(zoom_needed > result["zoom"] + 1e-9),
             },
         }
+        # Saved next to the video so the Clip page can list every run, also after a restart
+        with open(os.path.join(output_folder, file_name + ".json"), "w") as summary_file:
+            json.dump(summary, summary_file)
+        return {
+            **summary,
+            "fps": fps,
+            "path": {"raw": _path_json(result["trajectory"]), "smooth": _path_json(result["smooth"])},
+            "spectrum": {"frequency": _rounded(frequencies, 3), "raw": _rounded(raw_power, 6),
+                         "stabilized": _rounded(stabilized_power, 6)},
+        }
+
+    @app.get("/api/results")
+    def list_results(clip: str):
+        results = []
+        for name in os.listdir(output_folder):
+            if name.endswith(".json"):
+                with open(os.path.join(output_folder, name)) as summary_file:
+                    summary = json.load(summary_file)
+                if summary["clip"] == clip:
+                    results.append(summary)
+        return sorted(results, key=lambda summary: summary["created"], reverse=True)
 
     app.mount("/media", StaticFiles(directory=output_folder), name="media")
+    app.mount("/clips", StaticFiles(directory=data_folder), name="clips")  # lets the GUI download shaken clips
     return app
 
 

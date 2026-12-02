@@ -50,14 +50,19 @@ def _label(frame: np.ndarray, text: str) -> np.ndarray:
 
 
 def side_by_side(
-    left_path: str, right_path: str, output_path: str, max_width: int = 720, codec: str = "mp4v"
+    left_path: str,
+    right_path: str,
+    output_path: str,
+    max_width: int = 720,
+    codec: str = "mp4v",
+    right_label: str = "stabilized",
 ) -> None:
-    """Left video next to right video, labeled 'original' and 'stabilized'."""
+    """Left video next to right video, labeled 'original' and right_label."""
     fps = video_info(left_path)["fps"]
     pairs = zip(
         read_frames(left_path, max_width=max_width), read_frames(right_path, max_width=max_width)
     )
     combined = (
-        np.hstack([_label(left, "original"), _label(right, "stabilized")]) for left, right in pairs
+        np.hstack([_label(left, "original"), _label(right, right_label)]) for left, right in pairs
     )
     write_video(output_path, combined, fps, codec=codec)
