@@ -87,3 +87,18 @@ def test_side_by_side_right_label_is_configurable(tmp_video, tmp_path):
     output_path = str(tmp_path / "both.mp4")
     side_by_side(original_path, original_path, output_path, right_label="shaken")
     assert video_info(output_path)["n_frames"] == 3
+
+
+def test_side_by_side_handles_different_heights(tmp_path, textured_frame):
+    tall_path = str(tmp_path / "tall.mp4")
+    wide_path = str(tmp_path / "wide.mp4")
+    write_video(tall_path, [cv2.resize(textured_frame, (360, 640))] * 3, 25.0)
+    write_video(wide_path, [textured_frame] * 3, 25.0)  # 640x480
+    output_path = str(tmp_path / "both.mp4")
+
+    side_by_side(tall_path, wide_path, output_path, left_label="A", right_label="B")
+
+    info = video_info(output_path)
+    assert info["height"] == 640
+    assert info["n_frames"] == 3
+    assert info["width"] % 2 == 0

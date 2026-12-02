@@ -2,10 +2,16 @@ import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { Clip, FilterSpecs, fetchClips, fetchFilters } from './api';
+import CompareTab from './CompareTab';
 import ShakeTab from './ShakeTab';
 import StabilizeTab from './StabilizeTab';
 
-type Tab = 'stabilize' | 'shake';
+type Tab = 'stabilize' | 'shake' | 'compare';
+const TAB_NAMES: Record<Tab, string> = {
+  stabilize: 'Stabilize',
+  shake: 'Shake',
+  compare: 'Compare',
+};
 
 export default function App() {
   const [clips, setClips] = useState<Clip[]>([]);
@@ -37,14 +43,14 @@ export default function App() {
         <div className="mx-auto flex max-w-7xl items-center gap-6 px-6 py-3">
           <h1 className="text-lg font-semibold">Video stabilizer</h1>
           <nav className="flex gap-1">
-            {(['stabilize', 'shake'] as Tab[]).map((tab) => (
+            {(Object.keys(TAB_NAMES) as Tab[]).map((tab) => (
               <Button
                 key={tab}
                 variant={activeTab === tab ? 'secondary' : 'ghost'}
                 aria-pressed={activeTab === tab}
                 onClick={() => setActiveTab(tab)}
               >
-                {tab === 'stabilize' ? 'Stabilize' : 'Shake'}
+                {TAB_NAMES[tab]}
               </Button>
             ))}
           </nav>
@@ -66,6 +72,9 @@ export default function App() {
         </div>
         <div className={cn(activeTab !== 'shake' && 'hidden')}>
           <ShakeTab clips={clips} onClipAdded={reloadClips} />
+        </div>
+        <div className={cn(activeTab !== 'compare' && 'hidden')}>
+          <CompareTab clips={clips} onUploaded={reloadClips} />
         </div>
       </main>
     </div>

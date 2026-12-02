@@ -49,6 +49,14 @@ def _label(frame: np.ndarray, text: str) -> np.ndarray:
     return labeled
 
 
+def _match_height(frame: np.ndarray, height: int) -> np.ndarray:
+    """Resize to the given height, keeping the aspect ratio and an even width (mp4 needs it)."""
+    if frame.shape[0] == height:
+        return frame
+    width = max(2, round(frame.shape[1] * height / frame.shape[0] / 2) * 2)
+    return cv2.resize(frame, (width, height), interpolation=cv2.INTER_AREA)
+
+
 def side_by_side(
     left_path: str,
     right_path: str,
@@ -56,13 +64,15 @@ def side_by_side(
     max_width: int = 720,
     codec: str = "mp4v",
     right_label: str = "stabilized",
+    left_label: str = "original",
 ) -> None:
-    """Left video next to right video, labeled 'original' and right_label."""
+    """Left video next to right video, labeled. The right video is resized to the left height."""
     fps = video_info(left_path)["fps"]
     pairs = zip(
         read_frames(left_path, max_width=max_width), read_frames(right_path, max_width=max_width)
     )
     combined = (
-        np.hstack([_label(left, "original"), _label(right, right_label)]) for left, right in pairs
+        np.hstack([_label(left, left_label), _label(_match_height(right, left.shape[0]), right_label)])
+        for left, right in pairs
     )
     write_video(output_path, combined, fps, codec=codec)

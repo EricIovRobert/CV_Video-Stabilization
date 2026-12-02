@@ -184,3 +184,29 @@ def test_same_run_twice_is_one_result(client):
     client.post("/api/stabilize", json=request)
     client.post("/api/stabilize", json=request)
     assert len(client.get("/api/results", params={"clip": "shaky.mp4"}).json()) == 1
+
+
+def test_compare_two_clips_of_different_size(client, tmp_path, textured_frame):
+    import cv2
+    from stab.video import write_video
+
+    upload_source = str(tmp_path / "portrait.mp4")
+    write_video(upload_source, [cv2.resize(textured_frame, (360, 640))] * 20, 30.0)
+    with open(upload_source, "rb") as video_file:
+        other_clip = client.post("/api/upload", params={"name": "portrait.mp4"}, content=video_file.read()).json()["name"]
+
+    response = client.post("/api/compare", json={"clip_a": "shaky.mp4", "clip_b": other_clip})
+
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert client.get(result["comparison_url"]).status_code == 200
+    for side, frame_count in (("a", FRAME_COUNT), ("b", 20)):
+        video = result[side]
+        assert set(video["metrics"]) >= {"stability_score", "shake_rms_px", "shake_percent_width"}
+        assert len(video["path"]["seconds"]) == len(video["path"]["x_percent"]) == frame_count
+        assert len(video["spectrum"]["frequency"]) == len(video["spectrum"]["power"]) > 0
+
+
+def test_compare_unknown_clip_is_404(client):
+    response = client.post("/api/compare", json={"clip_a": "shaky.mp4", "clip_b": "missing.mp4"})
+    assert response.status_code == 404

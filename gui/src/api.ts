@@ -95,10 +95,13 @@ export async function fetchResults(clip: string): Promise<RunSummary[]> {
 }
 
 export async function uploadClip(file: File): Promise<{ name: string }> {
-  const response = await fetch(`/api/upload?name=${encodeURIComponent(file.name)}`, {
-    method: 'POST',
-    body: file,
-  });
+  const response = await fetch(
+    `/api/upload?name=${encodeURIComponent(file.name)}`,
+    {
+      method: 'POST',
+      body: file,
+    },
+  );
   return readJson(response);
 }
 
@@ -107,7 +110,9 @@ export async function runStabilize(
   filter: string,
   parameters: Record<string, number>,
 ): Promise<StabilizeResult> {
-  return readJson(await postJson('/api/stabilize', { clip, filter, parameters }));
+  return readJson(
+    await postJson('/api/stabilize', { clip, filter, parameters }),
+  );
 }
 
 export async function addShake(
@@ -117,6 +122,42 @@ export async function addShake(
   seed: number,
 ): Promise<ShakeResult> {
   return readJson(
-    await postJson('/api/shake', { clip, amp_px: ampPx, max_rot_deg: maxRotDeg, seed }),
+    await postJson('/api/shake', {
+      clip,
+      amp_px: ampPx,
+      max_rot_deg: maxRotDeg,
+      seed,
+    }),
+  );
+}
+
+export interface ComparedVideo {
+  clip: string;
+  fps: number;
+  width: number;
+  height: number;
+  frames: number;
+  metrics: VideoScore & { shake_percent_width: number };
+  path: {
+    seconds: number[];
+    x_percent: number[];
+    y_percent: number[];
+    angle: number[];
+  };
+  spectrum: { frequency: number[]; power: number[] };
+}
+
+export interface CompareResult {
+  comparison_url: string;
+  a: ComparedVideo;
+  b: ComparedVideo;
+}
+
+export async function compareClips(
+  clipA: string,
+  clipB: string,
+): Promise<CompareResult> {
+  return readJson(
+    await postJson('/api/compare', { clip_a: clipA, clip_b: clipB }),
   );
 }

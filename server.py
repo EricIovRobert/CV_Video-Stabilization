@@ -56,6 +56,11 @@ class ShakeRequest(BaseModel):
     seed: int
 
 
+class CompareRequest(BaseModel):
+    clip_a: str
+    clip_b: str
+
+
 class StabilizeRequest(BaseModel):
     clip: str
     filter: str
@@ -97,6 +102,31 @@ def _safe_upload_name(name: str, existing: list) -> str:
     while candidate in existing:
         candidate, number = f"{stem}_{number}{extension.lower()}", number + 1
     return candidate
+
+
+def _video_summary(clip_path: str, cache_folder: str) -> dict:
+    """Numbers and charts for one video. Sizes as % of frame width, so different videos compare."""
+    info = video_info(clip_path)
+    processed_width = next(read_frames(clip_path)).shape[1]  # tracking runs on this width
+    motion = track_video(clip_path, cache_dir=cache_folder)
+    camera_path = to_trajectory(motion)
+    metrics = score_motion(motion, info["fps"], processed_width, METRIC_CUTOFF_HZ)
+    metrics["shake_percent_width"] = metrics["shake_rms_px"] / processed_width * 100
+    frequencies, power = psd(np.diff(camera_path[:, 0]) / processed_width * 100, info["fps"])
+    return {
+        "fps": round(info["fps"], 2),
+        "width": info["width"],
+        "height": info["height"],
+        "frames": len(camera_path),
+        "metrics": metrics,
+        "path": {
+            "seconds": _rounded(np.arange(len(camera_path)) / info["fps"], 3),
+            "x_percent": _rounded(camera_path[:, 0] / processed_width * 100, 3),
+            "y_percent": _rounded(camera_path[:, 1] / processed_width * 100, 3),
+            "angle": _rounded(camera_path[:, 2], 5),
+        },
+        "spectrum": {"frequency": _rounded(frequencies, 3), "power": _rounded(power, 8)},
+    }
 
 
 def create_app(data_folder: str = "data", output_folder: str = "output/9_gui", cache_folder: str = "cache") -> FastAPI:
@@ -214,6 +244,22 @@ def create_app(data_folder: str = "data", output_folder: str = "output/9_gui", c
             "path": {"raw": _path_json(result["trajectory"]), "smooth": _path_json(result["smooth"])},
             "spectrum": {"frequency": _rounded(frequencies, 3), "raw": _rounded(raw_power, 6),
                          "stabilized": _rounded(stabilized_power, 6)},
+        }
+
+    @app.post("/api/compare")
+    def compare(request: CompareRequest):
+        for clip in (request.clip_a, request.clip_b):
+            if clip not in clip_names():
+                raise HTTPException(404, f"no clip {clip}")
+        path_a = os.path.join(data_folder, request.clip_a)
+        path_b = os.path.join(data_folder, request.clip_b)
+        comparison_name = f"compare_{os.path.splitext(request.clip_a)[0]}__{os.path.splitext(request.clip_b)[0]}.mp4"
+        side_by_side(path_a, path_b, os.path.join(output_folder, comparison_name),
+                     codec=BROWSER_CODEC, left_label="A", right_label="B")
+        return {
+            "comparison_url": f"/media/{comparison_name}",
+            "a": {"clip": request.clip_a, **_video_summary(path_a, cache_folder)},
+            "b": {"clip": request.clip_b, **_video_summary(path_b, cache_folder)},
         }
 
     @app.get("/api/results")
