@@ -1,15 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Loader2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Label } from '@/components/ui/label';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
 import {
   Clip,
   FilterSpecs,
@@ -18,7 +10,7 @@ import {
   fetchResults,
   runStabilize,
 } from './api';
-import { FILTER_NAMES, settingsText } from './labels';
+import { FILTER_DETAILS, FILTER_NAMES, settingsText } from './labels';
 import {
   BeforeAfterVideo,
   ChartSwitch,
@@ -26,9 +18,12 @@ import {
   DownloadLink,
   ErrorText,
   NumberField,
+  OptionSelect,
   Stat,
   TwoLineChart,
 } from './shared';
+
+const RUNS_PER_PAGE = 5;
 
 type ChartChoice = 'x' | 'y' | 'angle' | 'frequency';
 const CHART_OPTIONS: { value: ChartChoice; label: string }[] = [
@@ -55,9 +50,11 @@ export default function StabilizeTab(props: StabilizeTabProps) {
   const [result, setResult] = useState<StabilizeResult | null>(null);
   const [earlierRuns, setEarlierRuns] = useState<RunSummary[]>([]);
   const [chart, setChart] = useState<ChartChoice>('x');
-  const filterItems = Object.keys(props.filters).map((name) => ({
-    label: FILTER_NAMES[name] ?? name,
+  const [runsPage, setRunsPage] = useState(0);
+  const filterOptions = Object.keys(props.filters).map((name) => ({
     value: name,
+    label: FILTER_NAMES[name] ?? name,
+    detail: FILTER_DETAILS[name] ?? '',
   }));
 
   useEffect(() => {
@@ -71,6 +68,7 @@ export default function StabilizeTab(props: StabilizeTabProps) {
 
   useEffect(() => {
     setResult(null);
+    setRunsPage(0);
     if (clipName) loadEarlierRuns();
   }, [clipName]);
 
@@ -94,6 +92,7 @@ export default function StabilizeTab(props: StabilizeTabProps) {
     try {
       setResult(await runStabilize(clipName, selectedFilter, parameterValues));
       loadEarlierRuns();
+      setRunsPage(0); // newest run is on the first page
     } catch (error) {
       setErrorMessage((error as Error).message);
     } finally {
@@ -117,25 +116,13 @@ export default function StabilizeTab(props: StabilizeTabProps) {
               setClipName(name);
             }}
           />
-          <div className="flex flex-col gap-2">
-            <Label>Filter</Label>
-            <Select
-              items={filterItems}
-              value={selectedFilter}
-              onValueChange={(value) => value && chooseFilter(value)}
-            >
-              <SelectTrigger className="w-full">
-                <SelectValue placeholder="Choose a filter" />
-              </SelectTrigger>
-              <SelectContent>
-                {filterItems.map((item) => (
-                  <SelectItem key={item.value} value={item.value}>
-                    {item.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
+          <OptionSelect
+            label="Filter"
+            placeholder="Choose a filter"
+            value={selectedFilter}
+            groups={[{ options: filterOptions }]}
+            onChange={chooseFilter}
+          />
           {(props.filters[selectedFilter] ?? []).map((parameter) => (
             <NumberField
               key={parameter.name}
@@ -269,36 +256,80 @@ export default function StabilizeTab(props: StabilizeTabProps) {
                   </tr>
                 </thead>
                 <tbody>
-                  {earlierRuns.map((run) => (
-                    <tr
-                      key={run.stabilized_url}
-                      className="border-b last:border-0"
-                    >
-                      <td className="py-2 pr-4">
-                        {FILTER_NAMES[run.filter] ?? run.filter},{' '}
-                        {settingsText(run.parameters)}
-                      </td>
-                      <td className="py-2 pr-4 tabular-nums">
-                        {run.metrics.raw.shake_rms_px.toFixed(1)} →{' '}
-                        {run.metrics.stabilized.shake_rms_px.toFixed(1)} px
-                      </td>
-                      <td className="py-2 pr-4 tabular-nums">
-                        {Math.round(run.metrics.crop_kept * 100)}%
-                      </td>
-                      <td className="py-2">
-                        <DownloadLink
-                          url={run.stabilized_url}
-                          label="Download"
-                        />
-                      </td>
-                    </tr>
-                  ))}
+                  {earlierRuns
+                    .slice(
+                      runsPage * RUNS_PER_PAGE,
+                      (runsPage + 1) * RUNS_PER_PAGE,
+                    )
+                    .map((run) => (
+                      <tr
+                        key={run.stabilized_url}
+                        className="border-b last:border-0"
+                      >
+                        <td className="py-2 pr-4">
+                          {FILTER_NAMES[run.filter] ?? run.filter},{' '}
+                          {settingsText(run.parameters)}
+                        </td>
+                        <td className="py-2 pr-4 tabular-nums">
+                          {run.metrics.raw.shake_rms_px.toFixed(1)} →{' '}
+                          {run.metrics.stabilized.shake_rms_px.toFixed(1)} px
+                        </td>
+                        <td className="py-2 pr-4 tabular-nums">
+                          {Math.round(run.metrics.crop_kept * 100)}%
+                        </td>
+                        <td className="py-2">
+                          <DownloadLink
+                            url={run.stabilized_url}
+                            label="Download"
+                          />
+                        </td>
+                      </tr>
+                    ))}
                 </tbody>
               </table>
+              {earlierRuns.length > RUNS_PER_PAGE && (
+                <Pagination
+                  page={runsPage}
+                  pageCount={Math.ceil(earlierRuns.length / RUNS_PER_PAGE)}
+                  onChange={setRunsPage}
+                />
+              )}
             </CardContent>
           </Card>
         )}
       </div>
+    </div>
+  );
+}
+
+function Pagination(props: {
+  page: number;
+  pageCount: number;
+  onChange: (page: number) => void;
+}) {
+  return (
+    <div className="flex items-center justify-end gap-2 pt-3">
+      <span className="text-muted-foreground mr-2 text-sm">
+        Page {props.page + 1} of {props.pageCount}
+      </span>
+      <Button
+        variant="outline"
+        size="sm"
+        disabled={props.page === 0}
+        onClick={() => props.onChange(props.page - 1)}
+      >
+        <ChevronLeft />
+        Previous
+      </Button>
+      <Button
+        variant="outline"
+        size="sm"
+        disabled={props.page >= props.pageCount - 1}
+        onClick={() => props.onChange(props.page + 1)}
+      >
+        Next
+        <ChevronRight />
+      </Button>
     </div>
   );
 }

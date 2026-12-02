@@ -17,12 +17,78 @@ import { Label } from '@/components/ui/label';
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
 import { Clip, uploadClip } from './api';
+
+function clipDetails(clip: Clip): string {
+  const seconds = clip.fps > 0 ? Math.round(clip.frames / clip.fps) : 0;
+  return `${clip.width}x${clip.height}, ${clip.fps} fps, ${seconds} s`;
+}
+
+export interface SelectOption {
+  value: string;
+  label: string;
+  detail: string;
+}
+
+// The one select used everywhere: list below the field, two-line options, detail of the choice underneath
+export function OptionSelect(props: {
+  label: string;
+  placeholder: string;
+  value: string;
+  groups: { label?: string; options: SelectOption[] }[];
+  onChange: (value: string) => void;
+}) {
+  const options = props.groups.flatMap((group) => group.options);
+  const chosen = options.find((option) => option.value === props.value);
+  return (
+    <div className="flex flex-col gap-2">
+      <Label>{props.label}</Label>
+      <Select
+        items={options.map((option) => ({
+          value: option.value,
+          label: option.label,
+        }))}
+        value={props.value}
+        onValueChange={(value) => value && props.onChange(value)}
+      >
+        <SelectTrigger className="w-full">
+          <SelectValue placeholder={props.placeholder} />
+        </SelectTrigger>
+        <SelectContent alignItemWithTrigger={false} className="max-h-80">
+          {props.groups.map((group, index) => (
+            <SelectGroup key={group.label ?? index}>
+              {group.label && <SelectLabel>{group.label}</SelectLabel>}
+              {group.options.map((option) => (
+                <SelectItem
+                  key={option.value}
+                  value={option.value}
+                  className="py-1.5"
+                >
+                  <span className="flex min-w-0 flex-col whitespace-normal">
+                    <span className="truncate">{option.label}</span>
+                    <span className="text-muted-foreground text-xs leading-snug">
+                      {option.detail}
+                    </span>
+                  </span>
+                </SelectItem>
+              ))}
+            </SelectGroup>
+          ))}
+        </SelectContent>
+      </Select>
+      {chosen && (
+        <p className="text-muted-foreground text-xs">{chosen.detail}</p>
+      )}
+    </div>
+  );
+}
 
 export function ClipPicker(props: {
   clips: Clip[];
@@ -33,11 +99,25 @@ export function ClipPicker(props: {
   const fileInput = useRef<HTMLInputElement>(null);
   const [isUploading, setIsUploading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
-  const clip = props.clips.find((candidate) => candidate.name === props.value);
-  const items = props.clips.map((candidate) => ({
-    label: candidate.name,
-    value: candidate.name,
-  }));
+  const toOption = (clip: Clip) => ({
+    value: clip.name,
+    label: clip.name,
+    detail: clipDetails(clip),
+  });
+  const groups = [
+    {
+      label: 'Videos',
+      options: props.clips
+        .filter((clip) => !clip.name.includes('_shaken_'))
+        .map(toOption),
+    },
+    {
+      label: 'Shaken versions',
+      options: props.clips
+        .filter((clip) => clip.name.includes('_shaken_'))
+        .map(toOption),
+    },
+  ].filter((group) => group.options.length > 0);
 
   async function upload(file: File) {
     setIsUploading(true);
@@ -53,28 +133,13 @@ export function ClipPicker(props: {
 
   return (
     <div className="flex flex-col gap-2">
-      <Label>Clip</Label>
-      <Select
-        items={items}
+      <OptionSelect
+        label="Clip"
+        placeholder="Choose a clip"
         value={props.value}
-        onValueChange={(value) => value && props.onChange(value)}
-      >
-        <SelectTrigger className="w-full">
-          <SelectValue placeholder="Choose a clip" />
-        </SelectTrigger>
-        <SelectContent>
-          {items.map((item) => (
-            <SelectItem key={item.value} value={item.value}>
-              {item.label}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-      {clip && (
-        <p className="text-muted-foreground text-xs">
-          {clip.width}x{clip.height}, {clip.fps} fps, {clip.frames} frames
-        </p>
-      )}
+        groups={groups}
+        onChange={props.onChange}
+      />
       <Button
         variant="outline"
         size="sm"
