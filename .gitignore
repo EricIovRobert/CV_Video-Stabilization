@@ -4,3 +4,5 @@ __pycache__/
 data/
 cache/
 output/
+gui/node_modules/
+gui/dist/
