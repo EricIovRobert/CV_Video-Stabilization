@@ -18,6 +18,7 @@ def stabilize(
     parameters: dict,
     cache_dir: str = "cache",
     max_width: int = 720,
+    codec: str = "mp4v",
 ) -> dict:
     """Write a stabilized copy of the video. Returns zoom, raw path and smooth path."""
     fps = video_info(path)["fps"]
@@ -38,7 +39,7 @@ def stabilize(
         for frame, (dx, dy, angle) in zip(all_frames, correction_path):
             yield warp_frame(frame, dx, dy, angle, zoom)
 
-    write_video(output_path, stabilized_frames(), fps)
+    write_video(output_path, stabilized_frames(), fps, codec=codec)
     return {"zoom": zoom, "trajectory": trajectory, "smooth": smooth_path}
 
 
@@ -48,7 +49,9 @@ def _label(frame: np.ndarray, text: str) -> np.ndarray:
     return labeled
 
 
-def side_by_side(left_path: str, right_path: str, output_path: str, max_width: int = 720) -> None:
+def side_by_side(
+    left_path: str, right_path: str, output_path: str, max_width: int = 720, codec: str = "mp4v"
+) -> None:
     """Left video next to right video, labeled 'original' and 'stabilized'."""
     fps = video_info(left_path)["fps"]
     pairs = zip(
@@ -57,4 +60,4 @@ def side_by_side(left_path: str, right_path: str, output_path: str, max_width: i
     combined = (
         np.hstack([_label(left, "original"), _label(right, "stabilized")]) for left, right in pairs
     )
-    write_video(output_path, combined, fps)
+    write_video(output_path, combined, fps, codec=codec)

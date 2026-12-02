@@ -58,15 +58,15 @@ def read_frames(path: str, max_width: int = 720) -> Iterator[np.ndarray]:
         capture.release()
 
 
-def write_video(path: str, frames: Iterable[np.ndarray], fps: float) -> None:
-    """Write frames to mp4. Size from first frame."""
+def write_video(path: str, frames: Iterable[np.ndarray], fps: float, codec: str = "mp4v") -> None:
+    """Write frames to mp4. Size from first frame. codec "avc1" (H.264) plays in browsers."""
     writer = None
     try:
         for frame in frames:
             if writer is None:
                 height, width = frame.shape[:2]
                 writer = cv2.VideoWriter(
-                    path, cv2.VideoWriter_fourcc(*"mp4v"), fps, (width, height)
+                    path, cv2.VideoWriter_fourcc(*codec), fps, (width, height)
                 )
             writer.write(frame)
     finally:

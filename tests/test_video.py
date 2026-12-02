@@ -21,6 +21,18 @@ def test_read_downscales_to_max_width(tmp_path):
     assert frames[0].shape == (360, 640, 3)
 
 
+def test_write_video_with_browser_codec(tmp_path):
+    import cv2
+
+    path = str(tmp_path / "browser.mp4")
+    write_video(path, [np.full((480, 640, 3), 100, dtype=np.uint8)] * 5, 25.0, codec="avc1")
+    capture = cv2.VideoCapture(path)
+    stored_codec = int(capture.get(cv2.CAP_PROP_FOURCC)).to_bytes(4, "little").decode()
+    capture.release()
+    assert stored_codec.lower() in ("h264", "avc1")
+    assert video_info(path)["n_frames"] == 5
+
+
 def test_read_missing_file_raises(tmp_path):
     with pytest.raises(FileNotFoundError):
         list(read_frames(str(tmp_path / "nope.mp4")))
