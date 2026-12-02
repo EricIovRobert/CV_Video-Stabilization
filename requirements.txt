@@ -3,3 +3,6 @@ numpy
 scipy
 matplotlib
 pytest
+fastapi
+uvicorn
+httpx
