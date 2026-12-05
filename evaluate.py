@@ -25,7 +25,7 @@ from stab.warp import auto_zoom, corrections
 GRID = {
     "moving_average": [{"window": 3}, {"window": 5}, {"window": 9}, {"window": 15}, {"window": 31}],
     "gaussian": [{"sigma": 1.0}, {"sigma": 2.0}, {"sigma": 3.0}, {"sigma": 8.0}, {"sigma": 15.0}],
-    "fft_lowpass": [{"cutoff_hz": 1.0}, {"cutoff_hz": 2.0}, {"cutoff_hz": 3.0}],
+    "fft_lowpass": [{"cutoff_hz": 1.0}, {"cutoff_hz": 1.5}, {"cutoff_hz": 2.0}, {"cutoff_hz": 3.0}],
     "kalman_rts": [
         {"process_var": 0.1, "meas_var": 1.0},
         {"process_var": 1.0, "meas_var": 1.0},
