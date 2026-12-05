@@ -41,7 +41,8 @@ def test_write_report_creates_tables_and_plots(shaky_clip, tmp_path):
     )
     output_folder = tmp_path / "report"
 
-    write_report(rows, paths_for_spectrum, fps=25.0, output_folder=str(output_folder))
+    write_report(rows, paths_for_spectrum, gimbal_path=None, fps=25.0, width=64,
+                 output_folder=str(output_folder))
 
     for file_name in ["tradeoff_shaky.csv", "tradeoff_shaky.png", "psd_shaky.png"]:
         assert (output_folder / file_name).stat().st_size > 0

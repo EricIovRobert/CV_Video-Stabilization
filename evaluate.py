@@ -87,7 +87,7 @@ def _plot_tradeoff(rows: list, file_path: str) -> None:
     """How much of the frame we keep (x) against how good the result is (y)."""
     figure, axes = plt.subplots(1, 2, figsize=(13, 5))
     panels = [("stability_score", "stability score (higher is better)"),
-              ("shake_rms_px", "shake left above 2 Hz, px (lower is better)")]
+              ("shake_rms_px", f"shake left above {METRIC_CUTOFF_HZ} Hz, px (lower is better)")]
     raw_row = rows[0]
     for axis, (key, label) in zip(axes, panels):
         for filter_name in dict.fromkeys(row["filter"] for row in rows[1:]):
@@ -106,52 +106,92 @@ def _plot_tradeoff(rows: list, file_path: str) -> None:
     plt.close(figure)
 
 
-def _plot_spectrum(clip_name: str, camera_paths: dict, fps: float, file_path: str) -> None:
-    """Spectrum of x motion: raw against the middle setting of each filter."""
+def _speed_spectrum(camera_path: np.ndarray, fps: float, width: int):
+    """Power of the camera speed: x, y and rotation (as px at the image edge) added up."""
+    columns = np.column_stack([camera_path[:, 0], camera_path[:, 1], camera_path[:, 2] * width / 2])
+    speed = np.diff(columns, axis=0)  # speed: drift does not hide shake
+    spectra = [psd(speed[:, column], fps) for column in range(3)]
+    return spectra[0][0], sum(power for _, power in spectra)
+
+
+def _plot_spectrum(clip_name: str, camera_paths: dict, gimbal_path, fps: float, width: int, file_path: str) -> None:
+    """One row per filter. Left: gimbal clip. Right: raw clip and every setting of that filter. Same y-axis."""
     settings_by_filter = {}
     for filter_name, setting_text in camera_paths:
-        settings_by_filter.setdefault(filter_name, []).append(setting_text)
+        if filter_name != "raw":
+            settings_by_filter.setdefault(filter_name, []).append(setting_text)
 
-    figure, axis = plt.subplots(figsize=(11, 5))
-    for filter_name, setting_texts in settings_by_filter.items():
-        setting_text = setting_texts[len(setting_texts) // 2]
-        speed = np.diff(camera_paths[(filter_name, setting_text)][:, 0])  # speed: drift does not hide shake
-        frequencies, power = psd(speed, fps)
-        axis.semilogy(frequencies, power, label=f"{filter_name} {setting_text}",
-                      linewidth=3 if filter_name == "raw" else 1.2,
-                      color="lightgray" if filter_name == "raw" else None)
-    axis.axvline(METRIC_CUTOFF_HZ, color="black", linestyle=":")
-    axis.set_xlim(0, min(12, fps / 2))
-    axis.set_xlabel("frequency (Hz)")
-    axis.set_ylabel("power of x speed")
-    axis.set_title(f"{clip_name}: spectrum before and after")
-    axis.legend(fontsize=8)
+    row_count = len(settings_by_filter)
+    figure, axes = plt.subplots(row_count, 2, figsize=(13, 3.2 * row_count), sharex=True, sharey=True, squeeze=False)
+    for (filter_name, setting_texts), (gimbal_axis, filter_axis) in zip(settings_by_filter.items(), axes):
+        if gimbal_path is not None:
+            gimbal_axis.semilogy(*_speed_spectrum(gimbal_path, fps, width), color="black")
+            gimbal_axis.set_title("gimbal ON")
+        else:
+            gimbal_axis.set_title("gimbal ON: no clip found")
+
+        filter_axis.semilogy(*_speed_spectrum(camera_paths[("raw", "")], fps, width),
+                             color="lightgray", linewidth=3, label="raw")
+        for setting_text in setting_texts:
+            filter_axis.semilogy(*_speed_spectrum(camera_paths[(filter_name, setting_text)], fps, width),
+                                 label=setting_text)
+        filter_axis.set_title(f"gimbal OFF + {filter_name}")
+        filter_axis.legend(fontsize=7)
+
+        for axis in (gimbal_axis, filter_axis):
+            axis.axvline(METRIC_CUTOFF_HZ, color="black", linestyle=":")
+            axis.set_ylabel("power of camera speed")
+    for axis in axes[-1]:
+        axis.set_xlim(0, min(12, fps / 2))
+        axis.set_xlabel("frequency (Hz)")
+    figure.suptitle(f"{clip_name}: spectrum, gimbal against each filter (dotted: {METRIC_CUTOFF_HZ} Hz)")
     figure.tight_layout()
     figure.savefig(file_path, dpi=90)
     plt.close(figure)
 
 
-def write_report(rows: list, camera_paths: dict, fps: float, output_folder: str) -> None:
-    """Table and two plots for one clip."""
+def _find_gimbal_clip(clip_path: str):
+    """data/x-unstabilized-trimmed.mp4 -> data/x-stabilized.<any extension>, or None."""
+    clip_name = os.path.splitext(os.path.basename(clip_path))[0]
+    if "-unstabilized" not in clip_name:
+        return None
+    gimbal_name = clip_name.split("-unstabilized")[0] + "-stabilized"
+    matches = glob.glob(os.path.join(os.path.dirname(clip_path), gimbal_name + ".*"))
+    return matches[0] if matches else None
+
+
+def write_report(rows: list, camera_paths: dict, gimbal_path, fps: float, width: int, output_folder: str) -> None:
+    """Table for one clip, plus two plots if filters were run."""
     os.makedirs(output_folder, exist_ok=True)
     clip_name = rows[0]["clip"]
     _write_csv(os.path.join(output_folder, f"tradeoff_{clip_name}.csv"), rows)
+    if len(rows) == 1:  # --raw-only: nothing to plot
+        return
     _plot_tradeoff(rows, os.path.join(output_folder, f"tradeoff_{clip_name}.png"))
-    _plot_spectrum(clip_name, camera_paths, fps, os.path.join(output_folder, f"psd_{clip_name}.png"))
+    _plot_spectrum(clip_name, camera_paths, gimbal_path, fps, width,
+                   os.path.join(output_folder, f"psd_{clip_name}.png"))
 
 
 def main() -> None:
+    global METRIC_CUTOFF_HZ  # the option below replaces the default for this run
     parser = argparse.ArgumentParser()
     parser.add_argument("clips", nargs="*", help="video files; default: everything in data/")
     parser.add_argument("--out", default="output/8_evaluation")
+    parser.add_argument("--metric-cutoff-hz", type=float, default=METRIC_CUTOFF_HZ)
+    parser.add_argument("--raw-only", action="store_true", help="score the clips as they are, no filters")
     arguments = parser.parse_args()
+    METRIC_CUTOFF_HZ = arguments.metric_cutoff_hz
+    grid = {} if arguments.raw_only else GRID
     clips = arguments.clips or sorted(glob.glob("data/*"))
 
     for number, path in enumerate(clips, start=1):
         print(f"[{number}/{len(clips)}] {path}", flush=True)
         camera_paths = {}
-        rows = evaluate_clip(path, GRID, camera_paths=camera_paths)
-        write_report(rows, camera_paths, video_info(path)["fps"], arguments.out)
+        rows = evaluate_clip(path, grid, camera_paths=camera_paths)
+        gimbal_clip = _find_gimbal_clip(path)
+        gimbal_path = to_trajectory(track_video(gimbal_clip)) if gimbal_clip else None
+        width = next(read_frames(path)).shape[1]
+        write_report(rows, camera_paths, gimbal_path, video_info(path)["fps"], width, arguments.out)
 
     # results.csv = all per-clip tables together, also from earlier runs
     all_rows = []
