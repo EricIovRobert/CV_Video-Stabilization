@@ -1,5 +1,5 @@
 // Pieces used by both the Stabilize and the Shake tab
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Download, Loader2, Upload } from 'lucide-react';
 import {
   CartesianGrid,
@@ -174,6 +174,12 @@ export function NumberField(props: {
   step: number;
   onChange: (value: number) => void;
 }) {
+  // Text as typed, so the field can be empty while editing (Number('') would be 0)
+  const [text, setText] = useState(String(props.value));
+  useEffect(() => {
+    if (Number(text) !== props.value) setText(String(props.value)); // value changed from outside
+  }, [props.value]);
+
   return (
     <div className="flex flex-col gap-2">
       <Label htmlFor={props.id}>{props.label}</Label>
@@ -183,8 +189,12 @@ export function NumberField(props: {
         min={props.min}
         max={props.max}
         step={props.step}
-        value={props.value}
-        onChange={(event) => props.onChange(Number(event.target.value))}
+        value={text}
+        onChange={(event) => {
+          setText(event.target.value);
+          if (event.target.value !== '') props.onChange(Number(event.target.value));
+        }}
+        onBlur={() => setText(String(props.value))} // left empty: show the last valid value again
       />
     </div>
   );
