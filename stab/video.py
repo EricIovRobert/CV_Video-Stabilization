@@ -41,9 +41,9 @@ def read_frames(path: str, max_width: int = 720) -> Iterator[np.ndarray]:
             frame_was_read, frame = capture.read()
             if not frame_was_read:
                 break
-            if target_size is None:
+            if target_size is None:  # size computed once, from the first frame
                 height, width = frame.shape[:2]
-                if width > max_width:
+                if width > max_width:  # downscale: fewer pixels = faster tracking
                     scale = max_width / width
                     target_size = (
                         _round_to_even(width * scale),
@@ -52,6 +52,7 @@ def read_frames(path: str, max_width: int = 720) -> Iterator[np.ndarray]:
                 else:
                     target_size = (width, height)
             if (frame.shape[1], frame.shape[0]) != target_size:
+                # INTER_AREA: averages pixels, best quality when shrinking
                 frame = cv2.resize(frame, target_size, interpolation=cv2.INTER_AREA)
             yield frame
     finally:

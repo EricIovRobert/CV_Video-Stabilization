@@ -14,13 +14,15 @@ IDENTITY_MOTION = (0.0, 0.0, 0.0, 1.0, 0.0)
 
 def estimate_motion(previous_gray: np.ndarray, current_gray: np.ndarray):
     """Return (dx, dy, angle, scale, inlier_ratio). Identity if too few points."""
-    # Corners in previous frame, followed into current frame
+    # Shi-Tomasi: find corners (easy to follow) in the previous frame
     corners = cv2.goodFeaturesToTrack(
         previous_gray, maxCorners=400, qualityLevel=0.01, minDistance=20
     )
+    # Too few corners (blank or blurry frame): assume no motion
     if corners is None or len(corners) < MINIMUM_TRACKED_POINTS:
         return IDENTITY_MOTION
 
+    # Lucas-Kanade (pyramid): follow each corner into the current frame
     tracked_points, status, _ = cv2.calcOpticalFlowPyrLK(
         previous_gray, current_gray, corners, None
     )
@@ -28,7 +30,7 @@ def estimate_motion(previous_gray: np.ndarray, current_gray: np.ndarray):
     if was_tracked.sum() < MINIMUM_TRACKED_POINTS:
         return IDENTITY_MOTION
 
-    # RANSAC ignores points on moving objects
+    # RANSAC: one shift + rotation + scale most points agree with; ignores moving objects
     matrix, inlier_mask = cv2.estimateAffinePartial2D(
         corners[was_tracked],
         tracked_points[was_tracked],
@@ -45,7 +47,7 @@ def estimate_motion(previous_gray: np.ndarray, current_gray: np.ndarray):
     dx, dy = moved_center - center
     angle = np.arctan2(matrix[1, 0], matrix[0, 0])
     scale = np.hypot(matrix[0, 0], matrix[1, 0])
-    inlier_ratio = inlier_mask.sum() / len(inlier_mask)
+    inlier_ratio = inlier_mask.sum() / len(inlier_mask)  # share of points RANSAC agreed with
     return (float(dx), float(dy), float(angle), float(scale), float(inlier_ratio))
 
 

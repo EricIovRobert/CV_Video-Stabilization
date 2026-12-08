@@ -17,7 +17,7 @@ def generate_shake(
 ) -> np.ndarray:
     """Random shake path (frame_count, 3). Same seed, same shake. Starts at zero."""
     random_generator = np.random.default_rng(seed)
-    noise = random_generator.normal(size=(frame_count, 3))
+    noise = random_generator.normal(size=(frame_count, 3))  # one random value per frame for x, y, angle
 
     # Keep only frequencies inside band_hz
     spectrum = np.fft.rfft(noise, axis=0)
@@ -34,7 +34,6 @@ def generate_shake(
 def apply_shake(
     path: str, output_path: str, shake: np.ndarray, max_width: int = 720, codec: str = "mp4v"
 ) -> None:
-    """Move every frame by the shake path and write the video."""
     fps = video_info(path)["fps"]
 
     def shaken_frames():

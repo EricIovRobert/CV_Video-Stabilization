@@ -30,12 +30,12 @@ def stabilize(
     correction_path = corrections(trajectory, smooth_path)
 
     frames = read_frames(path, max_width=max_width)
-    first_frame = next(frames)
+    first_frame = next(frames)  # read one frame early, only to get the size
     height, width = first_frame.shape[:2]
     zoom = auto_zoom(correction_path, width, height)
 
     def stabilized_frames():
-        all_frames = itertools.chain([first_frame], frames)
+        all_frames = itertools.chain([first_frame], frames)  # put the first frame back in front
         for frame, (dx, dy, angle) in zip(all_frames, correction_path):
             yield warp_frame(frame, dx, dy, angle, zoom)
 

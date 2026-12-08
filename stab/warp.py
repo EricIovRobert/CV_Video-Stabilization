@@ -21,9 +21,9 @@ def _warp_matrix(width: int, height: int, dx: float, dy: float, angle: float, zo
 
 
 def warp_frame(frame: np.ndarray, dx: float, dy: float, angle: float, zoom: float) -> np.ndarray:
-    """Move content by (dx, dy) and rotate by angle, zoomed in by `zoom`."""
     height, width = frame.shape[:2]
     matrix = _warp_matrix(width, height, dx, dy, angle, zoom)
+    # BORDER_REPLICATE: fill empty borders with edge pixels instead of black
     return cv2.warpAffine(frame, matrix, (width, height), borderMode=cv2.BORDER_REPLICATE)
 
 
@@ -37,6 +37,7 @@ def auto_zoom(correction_path: np.ndarray, width: int, height: int, cap: float =
         # Where each output corner comes from in the source frame (at zoom 1)
         source_corners = cv2.transform(corners[None], cv2.invertAffineTransform(matrix))[0]
         offset_from_center = np.abs(source_corners - center)
+        # Zoom = how far out the farthest corner reaches, relative to half the frame
         needed_zoom = max(needed_zoom, (offset_from_center / center).max())
 
     if needed_zoom > cap:

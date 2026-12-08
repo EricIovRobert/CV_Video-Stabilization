@@ -21,11 +21,12 @@ def hf_rms(path: np.ndarray, fps: float, cutoff_hz: float = 2.0, angle_to_px: fl
     columns = columns - np.linspace(columns[0], columns[-1], frame_count)
     spectrum = np.fft.rfft(columns, axis=0)
     frequencies = np.fft.rfftfreq(frame_count, d=1 / fps)
-    spectrum[frequencies <= cutoff_hz] = 0
+    spectrum[frequencies <= cutoff_hz] = 0  # opposite of the filter: keep only the fast part = shake
     shake = np.fft.irfft(spectrum, n=frame_count, axis=0)
 
     trim = int(fps) if frame_count > 4 * int(fps) else 0  # skip FFT edge effects
     shake = shake[trim : frame_count - trim]
+    # RMS: square (no +/- cancelling), mean over frames, root = typical shake in px
     return float(np.sqrt((shake**2).sum(axis=1).mean()))
 
 
