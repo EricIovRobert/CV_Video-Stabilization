@@ -10,7 +10,13 @@ import {
   fetchResults,
   runStabilize,
 } from './api';
-import { FILTER_DETAILS, FILTER_NAMES, settingsText } from './labels';
+import {
+  FILTER_DETAILS,
+  FILTER_NAMES,
+  PARAMETER_HINTS,
+  PARAMETER_NAMES,
+  settingsText,
+} from './labels';
 import {
   BeforeAfterVideo,
   ChartSwitch,
@@ -124,25 +130,31 @@ export default function StabilizeTab(props: StabilizeTabProps) {
             onChange={chooseFilter}
           />
           {(props.filters[selectedFilter] ?? []).map((parameter) => (
-            <NumberField
-              key={parameter.name}
-              id={`stabilize-${parameter.name}`}
-              label={
-                parameter.unit
-                  ? `${parameter.name} (${parameter.unit})`
-                  : parameter.name
-              }
-              value={parameterValues[parameter.name] ?? parameter.default}
-              min={parameter.min}
-              max={parameter.max}
-              step={parameter.step}
-              onChange={(value) =>
-                setParameterValues({
-                  ...parameterValues,
-                  [parameter.name]: value,
-                })
-              }
-            />
+            <div key={parameter.name} className="flex flex-col gap-1">
+              <NumberField
+                id={`stabilize-${parameter.name}`}
+                label={
+                  parameter.unit
+                    ? `${parameter.name} (${parameter.unit})`
+                    : (PARAMETER_NAMES[parameter.name] ?? parameter.name)
+                }
+                value={parameterValues[parameter.name] ?? parameter.default}
+                min={parameter.min}
+                max={parameter.max}
+                step={parameter.step}
+                onChange={(value) =>
+                  setParameterValues({
+                    ...parameterValues,
+                    [parameter.name]: value,
+                  })
+                }
+              />
+              {PARAMETER_HINTS[parameter.name] && (
+                <p className="text-xs text-muted-foreground">
+                  {PARAMETER_HINTS[parameter.name]}
+                </p>
+              )}
+            </div>
           ))}
           <Button onClick={run} disabled={isRunning || !clipName}>
             {isRunning && <Loader2 className="animate-spin" />}

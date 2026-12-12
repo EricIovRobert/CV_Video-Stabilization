@@ -12,8 +12,19 @@ export const FILTER_DETAILS: Record<string, string> = {
   kalman_rts: 'Kalman filter, forward and backward pass',
 };
 
+// Screen names for parameters; the API keeps the code names
+export const PARAMETER_NAMES: Record<string, string> = {
+  process_var: 'Camera motion (Q)',
+  meas_var: 'Measurement noise (R)',
+};
+
+export const PARAMETER_HINTS: Record<string, string> = {
+  process_var: 'Higher: follows the camera more, less smooth',
+  meas_var: 'Higher: trusts the camera less, smoother',
+};
+
 export function settingsText(parameters: Record<string, number>): string {
   return Object.entries(parameters)
-    .map(([name, value]) => `${name} ${value}`)
+    .map(([name, value]) => `${PARAMETER_NAMES[name] ?? name} ${value}`)
     .join(', ');
 }
