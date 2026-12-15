@@ -6,3 +6,5 @@ cache/
 output/
 gui/node_modules/
 gui/dist/
+.DS_Store
+*.tsbuildinfo

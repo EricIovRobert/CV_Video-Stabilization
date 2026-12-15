@@ -4,10 +4,13 @@ Classical video stabilization in Python: feature tracking, camera path smoothing
 
 ## Setup
 
+Needs Python 3 and Node.js 18 or newer (tested with Python 3.13 and Node 23). Run from the project root:
+
 ```
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
-cd gui && npm install
+npm --prefix gui install
+mkdir -p data
 ```
 
 Put video clips in `data/` (not in git).
@@ -26,9 +29,11 @@ Put video clips in `data/` (not in git).
 | `.venv/bin/python evaluate.py data/<clip>`                                     | tables and charts comparing all filter settings         |
 | `.venv/bin/python check_synthetic.py data/<clip>`                              | adds a known shake and checks that tracking recovers it |
 | `.venv/bin/python plot_motion.py data/<clip>`                                  | camera path chart                                       |
-| `.venv/bin/python plot_filters.py data/<clip>`                                 | raw path against the smoothed paths                     |
+| `.venv/bin/python plot_filters.py data/<clip>`                                 | raw path against three smoothed paths (no Kalman)       |
 | `.venv/bin/python show_video_io.py data/<clip>`                                | video info and the first frame                          |
 | `.venv/bin/python trim_clip.py data/<clip> --start 95 [--end 265]`             | `data/<clip>-trimmed.mp4`, frames start..end-1          |
+
+Filters for `stabilize.py`: `moving_average --window`, `gaussian --sigma`, `fft_lowpass --cutoff-hz` (default), `kalman_rts --process-var --meas-var`.
 
 `evaluate.py` options: `--metric-cutoff-hz 1` counts motion above 1 Hz as shake (default 2), `--raw-only` scores the clips without running any filter, `--out <folder>` picks the output folder.
 
@@ -48,11 +53,11 @@ Three pairs filmed with the same DJI camera, once with the gimbal on and once wi
 | `walking`  | `walking-stabilized.MOV`  | `walking-unstabilized.MOV`  | walking with turns                                |
 | `stick`    | `stick-stabilized.MOV`    | `stick-unstabilized.MOV`    | throwing a stick and following it with the camera |
 
-The videos are not in git. Get them from: **[TODO: link or location]** and put them in `data/`.
+The videos are not in git because of their size (available on request). Put them in `data/`.
 
 ### Steps
 
-Run from the `stabilizer` folder. `MPLBACKEND=Agg` saves the charts without opening windows.
+Run from the project root. `MPLBACKEND=Agg` saves the charts without opening windows.
 
 1. Tests:
    ```
@@ -85,19 +90,24 @@ Run from the `stabilizer` folder. `MPLBACKEND=Agg` saves the charts without open
    .venv/bin/python evaluate.py data/*-trimmed.mp4 --metric-cutoff-hz 1 --out output/8_evaluation/cutoff_1hz
    ```
    Each folder has `results.csv` (all numbers), and per gimbal-off clip a trade-off chart and a spectrum chart with the gimbal clip on the left and each filter on the right.
-7. Render the chosen settings as videos (`output/4_stabilized_video/`):
+7. Synthetic shake test: run every filter on the gimbal clips that were shaken in step 5, where the shake to remove is known:
+   ```
+   .venv/bin/python evaluate.py output/5_synthetic_shake/*-stabilized_shaken_amp4.0_seed0.mp4 --metric-cutoff-hz 2 --out output/10_synthetic_eval/cutoff_2hz
+   .venv/bin/python evaluate.py output/5_synthetic_shake/*-stabilized_shaken_amp4.0_seed0.mp4 --metric-cutoff-hz 1 --out output/10_synthetic_eval/cutoff_1hz
+   ```
+8. Render the chosen settings as videos (`output/4_stabilized_video/`):
    ```
    .venv/bin/python stabilize.py data/runnning-unstabilized-trimmed.mp4 --filter fft_lowpass --cutoff-hz 1.5
    .venv/bin/python stabilize.py data/runnning-unstabilized-trimmed.mp4 --filter fft_lowpass --cutoff-hz 1
    .venv/bin/python stabilize.py data/walking-unstabilized-trimmed.mp4 --filter fft_lowpass --cutoff-hz 1
-   .venv/bin/python stabilize.py data/stick-unstabilized-trimmed.mp4 --filter gaussian --sigma 3
+   .venv/bin/python stabilize.py data/stick-unstabilized-trimmed.mp4 --filter kalman_rts --process-var 0.1 --meas-var 1
    ```
-8. GUI (see below):
-   - Stabilize tab: the same clips and settings as step 7.
+9. GUI (see below):
+   - Stabilize tab: the same clips and settings as step 8.
    - Compare tab: gimbal clip (A) against the trimmed gimbal-off clip (B), for each pair.
    - Compare tab: gimbal clip (A) against the stabilized video (B). Download the video in the Stabilize tab, then upload it in the Compare tab.
 
-   The GUI always counts motion above 2 Hz as shake and gives sizes as % of the frame width.
+   The GUI always counts motion above 2 Hz as shake.
 
 ## GUI
 
@@ -105,12 +115,16 @@ Two terminals:
 
 ```
 .venv/bin/uvicorn server:app --port 8000
-cd gui && npm run dev
+npm --prefix gui run dev
 ```
 
-Open the address Vite prints (usually http://localhost:5173). Pick a clip and a filter, press Run. It shows the before/after video, the camera path, the spectrum and the metrics. Videos are saved in `output/9_gui/`.
+Open the address Vite prints (usually http://localhost:5173). The page has three tabs:
 
-You can also upload a video from the page, or add a known synthetic shake to the selected clip (it becomes a new clip and the page shows how well the tracker measured that shake). Uploaded and shaken clips are saved in `data/`.
+- **Stabilize:** pick a clip and a filter, press Stabilize. It shows the before/after video, the camera path, the spectrum, the metrics and earlier runs. For Kalman, "Camera motion (Q)" is `process_var` and "Measurement noise (R)" is `meas_var`.
+- **Shake:** add a known synthetic shake to a clip. It becomes a new clip, and the page shows how well the tracker measured that shake.
+- **Compare:** two videos side by side with their numbers (sizes as % of the frame width).
+
+Videos can also be uploaded from the page. Results are saved in `output/9_gui/`; uploaded and shaken clips in `data/`.
 
 ## Code
 
@@ -124,5 +138,7 @@ You can also upload a video from the page, or add a known synthetic shake to the
 | `stab/pipeline.py`   | full stabilization and side-by-side video                        |
 | `stab/synth.py`      | synthetic shake                                                  |
 | `stab/metrics.py`    | quality numbers                                                  |
-| `server.py`          | web API for the GUI                                              |
+| `evaluate.py`        | runs every filter setting on a clip, writes tables and charts    |
+| `server.py`          | web API for the GUI (FastAPI)                                    |
 | `gui/`               | React + TypeScript front end                                     |
+| `tests/`             | automated tests                                                  |

@@ -131,6 +131,7 @@ def _video_summary(clip_path: str, cache_folder: str) -> dict:
 
 def create_app(data_folder: str = "data", output_folder: str = "output/9_gui", cache_folder: str = "cache") -> FastAPI:
     app = FastAPI(title="Video stabilizer")
+    os.makedirs(data_folder, exist_ok=True)  # not in git, so missing on a fresh clone
     os.makedirs(output_folder, exist_ok=True)
 
     def clip_names() -> list:
