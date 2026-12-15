@@ -142,3 +142,25 @@ Videos can also be uploaded from the page. Results are saved in `output/9_gui/`;
 | `server.py`          | web API for the GUI (FastAPI)                                    |
 | `gui/`               | React + TypeScript front end                                     |
 | `tests/`             | automated tests                                                  |
+
+## Related work
+
+This stabilizer follows the classic recipe: find the camera motion, smooth the path, move the frames. Three papers that solve problems it has:
+
+| Paper | Approach | What it does that this project does not |
+| --- | --- | --- |
+| Grundmann, Kwatra, Essa. [Auto-directed video stabilization with robust L1 optimal camera paths](https://doi.org/10.1109/CVPR.2011.5995525), CVPR 2011 | same recipe, but the smooth path comes from an optimization that prefers still, constant-speed or gently accelerating motion | keeps the crop window inside the frame, so strong smoothing never needs more zoom than allowed |
+| Liu, Yuan, Tan, Sun. [Bundled camera paths for video stabilization](https://doi.org/10.1145/2461912.2461995), ACM TOG 2013 | one camera path per cell of a grid, smoothed together | handles parallax: near and far parts of the scene move differently |
+| Liu, Lai, Yang, Chuang, Huang. [Hybrid neural fusion for full-frame video stabilization](https://arxiv.org/abs/2102.06205), ICCV 2021 | a neural network builds each stabilized frame from neighbouring frames | keeps the full frame instead of cropping |
+
+Methods used here:
+
+| Method | Reference |
+| --- | --- |
+| Corner detection | Shi, Tomasi. [Good features to track](https://doi.org/10.1109/CVPR.1994.323794), CVPR 1994 |
+| Optical flow | Lucas, Kanade. [An iterative image registration technique](https://www.ijcai.org/Proceedings/81-2/Papers/017.pdf), IJCAI 1981 |
+| RANSAC | Fischler, Bolles. [Random sample consensus](https://doi.org/10.1145/358669.358692), CACM 1981 |
+| FFT | Cooley, Tukey. [An algorithm for the machine calculation of complex Fourier series](https://doi.org/10.1090/S0025-5718-1965-0178586-1), 1965 |
+| Kalman filter | Kalman. [A new approach to linear filtering and prediction problems](https://doi.org/10.1115/1.3662552), 1960 |
+| RTS smoother | Rauch, Tung, Striebel. [Maximum likelihood estimates of linear dynamic systems](https://doi.org/10.2514/3.3166), 1965 |
+| Power spectrum | Welch. [The use of fast Fourier transform for the estimation of power spectra](https://doi.org/10.1109/TAU.1967.1161901), 1967 |
